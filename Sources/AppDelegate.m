@@ -49,7 +49,7 @@ static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
 }
 
 static NSStackView *InfoRow(NSString *name, NSTextField *value) {
-    NSTextField *nameLabel = Label(name, 12, NSFontWeightRegular);
+    NSTextField *nameLabel = Label(name, 11, NSFontWeightRegular);
     nameLabel.textColor = NSColor.secondaryLabelColor;
     NSView *spacer = [[NSView alloc] init];
     spacer.translatesAutoresizingMaskIntoConstraints = NO;
@@ -60,7 +60,7 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
     row.alignment = NSLayoutAttributeCenterY;
     row.spacing = 8;
     row.translatesAutoresizingMaskIntoConstraints = NO;
-    [row.heightAnchor constraintEqualToConstant:19].active = YES;
+    [row.heightAnchor constraintEqualToConstant:17].active = YES;
     return row;
 }
 
@@ -99,22 +99,22 @@ static NSImage *AuroraStatusImage(void) {
     self.displayID = [self findCompatibleDisplay];
 
     self.popoverController = [[NSViewController alloc] init];
-    self.popoverController.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 340, 352)];
+    self.popoverController.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 292, 274)];
     NSView *content = self.popoverController.view;
     NSStackView *root = [[NSStackView alloc] init];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
     root.alignment = NSLayoutAttributeWidth;
-    root.spacing = 10;
+    root.spacing = 6;
     root.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:root];
     [NSLayoutConstraint activateConstraints:@[
-        [root.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:20],
-        [root.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-20],
-        [root.topAnchor constraintEqualToAnchor:content.topAnchor constant:18],
-        [root.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-16]
+        [root.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:14],
+        [root.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-14],
+        [root.topAnchor constraintEqualToAnchor:content.topAnchor constant:13],
+        [root.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-12]
     ]];
 
-    NSTextField *title = Label(@"STUDIO DISPLAY XDR", 11, NSFontWeightSemibold);
+    NSTextField *title = Label(@"STUDIO DISPLAY XDR", 10, NSFontWeightSemibold);
     title.textColor = NSColor.tertiaryLabelColor;
     title.alignment = NSTextAlignmentLeft;
     [root addArrangedSubview:title];
@@ -123,18 +123,18 @@ static NSImage *AuroraStatusImage(void) {
     NSStackView *hero = [[NSStackView alloc] init];
     hero.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     hero.alignment = NSLayoutAttributeBaseline;
-    hero.spacing = 6;
+    hero.spacing = 5;
     hero.translatesAutoresizingMaskIntoConstraints = NO;
-    self.heroValue = Label(@"—", 50, NSFontWeightBold);
-    self.heroValue.font = [NSFont monospacedDigitSystemFontOfSize:50 weight:NSFontWeightBold];
-    self.heroUnit = Label(@"nits", 16, NSFontWeightMedium);
+    self.heroValue = Label(@"—", 42, NSFontWeightBold);
+    self.heroValue.font = [NSFont monospacedDigitSystemFontOfSize:42 weight:NSFontWeightBold];
+    self.heroUnit = Label(@"nits", 13, NSFontWeightMedium);
     self.heroUnit.textColor = NSColor.secondaryLabelColor;
     [hero addArrangedSubview:self.heroValue];
     [hero addArrangedSubview:self.heroUnit];
     [root addArrangedSubview:hero];
     [hero.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
 
-    self.stateLabel = Label(@"Reading display…", 12, NSFontWeightSemibold);
+    self.stateLabel = Label(@"Reading display…", 11, NSFontWeightSemibold);
     self.stateLabel.textColor = NSColor.secondaryLabelColor;
     self.stateLabel.alignment = NSTextAlignmentLeft;
     [root addArrangedSubview:self.stateLabel];
@@ -146,13 +146,13 @@ static NSImage *AuroraStatusImage(void) {
     [root addArrangedSubview:separator];
     [separator.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
 
-    self.baseValue = Label(@"—", 12, NSFontWeightSemibold);
-    self.factorValue = Label(@"—", 12, NSFontWeightSemibold);
-    self.maxValue = Label(@"—", 12, NSFontWeightSemibold);
-    self.ambientValue = Label(@"—", 12, NSFontWeightSemibold);
-    self.autoValue = Label(@"—", 12, NSFontWeightSemibold);
+    self.baseValue = Label(@"—", 11, NSFontWeightSemibold);
+    self.factorValue = Label(@"—", 11, NSFontWeightSemibold);
+    self.maxValue = Label(@"—", 11, NSFontWeightSemibold);
+    self.ambientValue = Label(@"—", 11, NSFontWeightSemibold);
+    self.autoValue = Label(@"—", 11, NSFontWeightSemibold);
     for (NSTextField *value in @[self.baseValue, self.factorValue, self.maxValue, self.ambientValue, self.autoValue]) {
-        value.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightSemibold];
+        value.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightSemibold];
     }
     NSStackView *details = [NSStackView stackViewWithViews:@[
         InfoRow(@"SDR base", self.baseValue),
@@ -171,11 +171,11 @@ static NSImage *AuroraStatusImage(void) {
 
     self.auroraButton = [NSButton buttonWithTitle:@"Enable 1000 nits" target:self action:@selector(toggleAurora:)];
     self.auroraButton.bezelStyle = NSBezelStyleRounded;
-    self.auroraButton.controlSize = NSControlSizeLarge;
+    self.auroraButton.controlSize = NSControlSizeRegular;
     self.auroraButton.keyEquivalent = @"\r";
     [root addArrangedSubview:self.auroraButton];
     [self.auroraButton.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
-    [self.auroraButton.heightAnchor constraintEqualToConstant:34].active = YES;
+    [self.auroraButton.heightAnchor constraintEqualToConstant:30].active = YES;
 
     NSButton *refresh = [NSButton buttonWithTitle:@"" target:self action:@selector(refresh:)];
     refresh.bezelStyle = NSBezelStyleInline;
@@ -187,7 +187,7 @@ static NSImage *AuroraStatusImage(void) {
     [refreshSpacer setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:self action:@selector(quit:)];
     quit.bezelStyle = NSBezelStyleInline;
-    self.updatedValue = Label(@"", 10, NSFontWeightRegular);
+    self.updatedValue = Label(@"", 9, NSFontWeightRegular);
     self.updatedValue.textColor = NSColor.tertiaryLabelColor;
     NSStackView *refreshRow = [NSStackView stackViewWithViews:@[refresh, self.updatedValue, refreshSpacer, quit]];
     refreshRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
@@ -198,8 +198,8 @@ static NSImage *AuroraStatusImage(void) {
 
     self.popover = [[NSPopover alloc] init];
     self.popover.behavior = NSPopoverBehaviorTransient;
-    self.popover.animates = YES;
-    self.popover.contentSize = NSMakeSize(340, 352);
+    self.popover.animates = NO;
+    self.popover.contentSize = NSMakeSize(292, 274);
     self.popover.contentViewController = self.popoverController;
 
     [self refresh:nil];
@@ -235,9 +235,9 @@ static NSImage *AuroraStatusImage(void) {
         [self.popover close];
         return;
     }
-    [self refresh:nil];
     NSStatusBarButton *button = self.statusItem.button;
     if (button) [self.popover showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMinY];
+    dispatch_async(dispatch_get_main_queue(), ^{ [self refresh:nil]; });
 }
 
 - (void)quit:(id)sender {
