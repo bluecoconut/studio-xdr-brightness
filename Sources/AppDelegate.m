@@ -5,7 +5,9 @@
 #import <objc/runtime.h>
 
 @interface AppDelegate : NSObject <NSApplicationDelegate>
-@property NSWindow *window;
+@property NSStatusItem *statusItem;
+@property NSPopover *popover;
+@property NSViewController *popoverController;
 @property NSTextField *heroValue;
 @property NSTextField *heroUnit;
 @property NSTextField *stateLabel;
@@ -63,6 +65,7 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    (void)notification;
     dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY | RTLD_LOCAL);
     dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY | RTLD_LOCAL);
     Class cls = objc_getClass("DisplayServicesClient");
@@ -70,14 +73,9 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
     self.displayClient = sendId(sendId((id)cls, sel_registerName("alloc")), sel_registerName("init"));
     self.displayID = [self findCompatibleDisplay];
 
-    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 440, 530)
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
-        backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = @"Studio XDR Brightness";
-    self.window.releasedWhenClosed = NO;
-    [self.window center];
-
-    NSView *content = self.window.contentView;
+    self.popoverController = [[NSViewController alloc] init];
+    self.popoverController.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 420, 550)];
+    NSView *content = self.popoverController.view;
     NSStackView *root = [[NSStackView alloc] init];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
     root.alignment = NSLayoutAttributeWidth;
@@ -156,11 +154,17 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
 
     NSButton *refresh = [NSButton buttonWithTitle:@"Refresh now" target:self action:@selector(refresh:)];
     refresh.bezelStyle = NSBezelStyleInline;
-    NSStackView *refreshRow = [NSStackView stackViewWithViews:@[refresh]];
+    NSView *refreshSpacer = [[NSView alloc] init];
+    refreshSpacer.translatesAutoresizingMaskIntoConstraints = NO;
+    [refreshSpacer setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:self action:@selector(quit:)];
+    quit.bezelStyle = NSBezelStyleInline;
+    NSStackView *refreshRow = [NSStackView stackViewWithViews:@[refresh, refreshSpacer, quit]];
     refreshRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     refreshRow.alignment = NSLayoutAttributeCenterY;
     refreshRow.translatesAutoresizingMaskIntoConstraints = NO;
     [root addArrangedSubview:refreshRow];
+    [refreshRow.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
 
     self.updatedValue = Label(@"", 11, NSFontWeightRegular);
     self.updatedValue.textColor = NSColor.tertiaryLabelColor;
@@ -174,13 +178,56 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
     [root addArrangedSubview:note];
     [note.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
 
-    [self.window makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
+    self.popover = [[NSPopover alloc] init];
+    self.popover.behavior = NSPopoverBehaviorTransient;
+    self.popover.animates = YES;
+    self.popover.contentSize = NSMakeSize(420, 550);
+    self.popover.contentViewController = self.popoverController;
+
     [self refresh:nil];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:2.0 target:self selector:@selector(refresh:) userInfo:nil repeats:YES];
 }
 
-- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return YES; }
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    (void)notification;
+    [self.timer invalidate];
+    if (self.statusItem) [[NSStatusBar systemStatusBar] removeStatusItem:self.statusItem];
+}
+
+- (void)ensureStatusItem {
+    if (self.statusItem) return;
+    self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
+    NSStatusBarButton *button = self.statusItem.button;
+    NSImage *icon = [NSImage imageWithSystemSymbolName:@"sun.max.fill" accessibilityDescription:@"Studio XDR Brightness"];
+    icon.template = YES;
+    button.image = icon;
+    button.toolTip = @"Studio XDR Brightness";
+    button.target = self;
+    button.action = @selector(togglePopover:);
+}
+
+- (void)removeStatusItem {
+    if (!self.statusItem) return;
+    [self.popover close];
+    [[NSStatusBar systemStatusBar] removeStatusItem:self.statusItem];
+    self.statusItem = nil;
+}
+
+- (void)togglePopover:(id)sender {
+    (void)sender;
+    if (self.popover.shown) {
+        [self.popover close];
+        return;
+    }
+    [self refresh:nil];
+    NSStatusBarButton *button = self.statusItem.button;
+    if (button) [self.popover showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMinY];
+}
+
+- (void)quit:(id)sender {
+    (void)sender;
+    [NSApp terminate:nil];
+}
 
 - (CGDirectDisplayID)findCompatibleDisplay {
     CGDirectDisplayID displays[32];
@@ -258,11 +305,13 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
 }
 
 - (void)refresh:(id)sender {
+    (void)sender;
     if (!self.displayID || !CGDisplayIsOnline(self.displayID) ||
         [self numberProperty:kDisplayNitsMaxAurora] <= 0) {
         self.displayID = [self findCompatibleDisplay];
     }
     if (!self.displayID) {
+        [self removeStatusItem];
         self.heroValue.stringValue = @"—";
         self.stateLabel.stringValue = @"Compatible Studio Display XDR not found";
         self.stateLabel.textColor = NSColor.systemRedColor;
@@ -270,6 +319,7 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
         self.normalButton.enabled = NO;
         return;
     }
+    [self ensureStatusItem];
     double physical = [self numberProperty:kNitsPhysical];
     double base = [self numberProperty:kDisplayNitsKey];
     double factor = [self numberProperty:kAuroraFactor];
@@ -298,7 +348,7 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @"Studio XDR Brightness";
     alert.informativeText = message;
-    [alert beginSheetModalForWindow:self.window completionHandler:nil];
+    [alert runModal];
 }
 @end
 
@@ -307,7 +357,7 @@ int main(int argc, const char *argv[]) {
     (void)argv;
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
-        app.activationPolicy = NSApplicationActivationPolicyRegular;
+        app.activationPolicy = NSApplicationActivationPolicyAccessory;
         AppDelegate *delegate = [[AppDelegate alloc] init];
         app.delegate = delegate;
         [app run];
