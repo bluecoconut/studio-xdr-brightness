@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <dlfcn.h>
+#import <math.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -60,28 +61,41 @@ static NSStackView *InfoRow(NSString *name, NSTextField *value) {
     return row;
 }
 
-static NSImage *AuroraStatusImage(void) {
+static NSImage *BrightnessBurstImage(BOOL active) {
+    static NSImage *offImage = nil;
+    static NSImage *onImage = nil;
+    if (active && onImage) return onImage;
+    if (!active && offImage) return offImage;
+
     NSImage *image = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect bounds) {
         (void)bounds;
-        [NSGraphicsContext saveGraphicsState];
-        [[NSColor blackColor] setStroke];
         [[NSColor blackColor] setFill];
-
-        NSBezierPath *orbit = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(1.75, 5.7, 14.5, 6.6)];
-        orbit.lineWidth = 1.35;
-        orbit.lineCapStyle = NSLineCapStyleRound;
-        NSAffineTransform *rotation = [NSAffineTransform transform];
-        [rotation translateXBy:9 yBy:9];
-        [rotation rotateByDegrees:-22];
-        [rotation translateXBy:-9 yBy:-9];
-        [orbit transformUsingAffineTransform:rotation];
-        [orbit stroke];
-
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(6.05, 6.05, 5.9, 5.9)] fill];
-        [NSGraphicsContext restoreGraphicsState];
+        NSBezierPath *burst = [[NSBezierPath alloc] init];
+        for (NSInteger point = 0; point < 16; point++) {
+            CGFloat angle = -M_PI_2 + point * (M_PI / 8.0);
+            CGFloat radius;
+            if (point % 2 == 0) {
+                NSInteger ray = point / 2;
+                radius = ray % 2 == 0 ? 8.0 : 6.0;
+            } else {
+                radius = 3.8;
+            }
+            NSPoint vertex = NSMakePoint(9 + cos(angle) * radius, 9 + sin(angle) * radius);
+            if (point == 0) [burst moveToPoint:vertex];
+            else [burst lineToPoint:vertex];
+        }
+        [burst closePath];
+        [burst appendBezierPathWithOvalInRect:NSMakeRect(6.35, 6.35, 5.3, 5.3)];
+        burst.windingRule = NSWindingRuleEvenOdd;
+        [burst fill];
+        if (active) {
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(7.8, 7.8, 2.4, 2.4)] fill];
+        }
         return YES;
     }];
     image.template = YES;
+    if (active) onImage = image;
+    else offImage = image;
     return image;
 }
 
@@ -186,7 +200,7 @@ static NSImage *AuroraStatusImage(void) {
     if (self.statusItem) return;
     self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
     NSStatusBarButton *button = self.statusItem.button;
-    button.image = AuroraStatusImage();
+    button.image = BrightnessBurstImage(NO);
     button.toolTip = @"Studio XDR Brightness";
     self.statusItem.menu = self.statusMenu;
 }
@@ -322,6 +336,7 @@ static NSImage *AuroraStatusImage(void) {
     self.stateLabel.textColor = maxed ? NSColor.systemGreenColor : NSColor.secondaryLabelColor;
     self.auroraSwitch.state = factor > 1.001 ? NSControlStateValueOn : NSControlStateValueOff;
     self.auroraSwitch.enabled = factor >= 0 && maximum > 0;
+    self.statusItem.button.image = BrightnessBurstImage(factor > 1.001);
     self.statusItem.button.toolTip = physical >= 0
         ? [NSString stringWithFormat:@"Studio XDR · %.0f nits", physical]
         : @"Studio XDR Brightness";
