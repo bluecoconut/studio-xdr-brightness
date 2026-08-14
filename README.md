@@ -3,7 +3,19 @@
 A tiny native macOS utility that reads the Studio Display XDR's actual panel
 output and enables its 1,000-nit Aurora backlight range for SDR desktop use.
 
-![Studio XDR Brightness](docs/app.png)
+It lives in the menu bar, appears only when a compatible display is connected
+by default, and updates its readings once per second while running.
+
+## Download
+
+Download `Studio-XDR-Brightness.zip` from the
+[latest GitHub Release](https://github.com/bluecoconut/studio-xdr-brightness/releases/latest),
+unzip it, and move the app to `/Applications`.
+
+The downloadable build is ad-hoc signed, not Developer ID signed or notarized.
+On first launch, macOS may require you to Control-click the app, choose **Open**,
+and confirm. Do not bypass Gatekeeper for a copy obtained anywhere other than
+this repository's Releases page.
 
 ## What it does
 
@@ -13,9 +25,14 @@ output and enables its 1,000-nit Aurora backlight range for SDR desktop use.
 - Provides a separate **Set to 1000 nits** command that enables Aurora and moves brightness to 100%.
 - Supports Launch at Login and configurable menu-bar visibility.
 
-There are no serial numbers, display IDs, calibration values, analytics,
-network requests, login items, or machine-specific paths in the source. The
-multiplier is calculated at runtime from the connected display; it is not
+The menu-bar icon can be configured to hide always, show always, or appear only
+when a compatible display is connected. If hidden, reopening the app brings up
+Settings. Launch at Login uses macOS's native `SMAppService` and is enabled only
+when you turn it on.
+
+There are no serial numbers, stored display IDs, calibration values, analytics,
+network requests, bundled helper tools, or machine-specific paths in the source.
+The multiplier is calculated at runtime from the connected display; it is not
 hard-coded to `1.666`.
 
 ## Compatibility
@@ -74,6 +91,10 @@ Create a distributable zip with:
 ```sh
 make release
 ```
+
+GitHub Actions runs the same build on every push to `main`, pull request, and
+manual dispatch. Successful runs expose the app zip under **Actions ›
+Artifacts**. Tags matching `v*` also publish that zip as a GitHub Release asset.
 
 For public binary releases, replace the ad-hoc signing step with your Developer
 ID Application identity and notarization workflow.
