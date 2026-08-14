@@ -15,6 +15,7 @@
 @property NSTextField *ambientValue;
 @property NSTextField *autoValue;
 @property NSSwitch *auroraSwitch;
+@property NSMenuItem *maximumItem;
 @property NSTimer *timer;
 @property id displayClient;
 @property CGDirectDisplayID displayID;
@@ -130,7 +131,7 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     self.auroraSwitch.target = self;
     self.auroraSwitch.action = @selector(toggleAurora:);
     self.auroraSwitch.controlSize = NSControlSizeSmall;
-    self.auroraSwitch.toolTip = @"Toggle Aurora brightness boost";
+    self.auroraSwitch.toolTip = @"Toggle Aurora boost without changing the brightness slider";
     NSStackView *header = [NSStackView stackViewWithViews:@[self.heroValue, headerSpacer, self.auroraSwitch]];
     header.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     header.alignment = NSLayoutAttributeCenterY;
@@ -173,6 +174,11 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     NSMenuItem *contentItem = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
     contentItem.view = content;
     [self.statusMenu addItem:contentItem];
+    [self.statusMenu addItem:NSMenuItem.separatorItem];
+
+    self.maximumItem = [[NSMenuItem alloc] initWithTitle:@"Set to 1000 nits" action:@selector(enableMaximum:) keyEquivalent:@""];
+    self.maximumItem.target = self;
+    [self.statusMenu addItem:self.maximumItem];
     [self.statusMenu addItem:NSMenuItem.separatorItem];
 
     NSMenuItem *refreshItem = [[NSMenuItem alloc] initWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"r"];
@@ -268,6 +274,17 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     return [self setProperty:kAuroraFactorWithFade value:payload];
 }
 
+- (BOOL)setAuroraBoostEnabled:(BOOL)enabled {
+    if (!enabled) return [self setAuroraFactor:1.0f];
+
+    double normalMax = [self numberProperty:kDisplayBrightnessMax];
+    double auroraMax = [self numberProperty:kDisplayNitsMaxAurora];
+    if (normalMax <= 0 || auroraMax <= 0) return NO;
+    float factor = (float)(auroraMax / normalMax);
+    if (factor < 1 || factor > 2) return NO;
+    return [self setAuroraFactor:factor];
+}
+
 - (void)enableMaximum:(id)sender {
     void *ds = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY);
     int (*setBrightness)(unsigned int, float) = dlsym(ds, "DisplayServicesSetBrightness");
@@ -275,28 +292,24 @@ static NSImage *BrightnessBurstImage(BOOL active) {
         [self showError:@"Couldn’t set the SDR base brightness."];
         return;
     }
-    double normalMax = [self numberProperty:kDisplayBrightnessMax];
-    double auroraMax = [self numberProperty:kDisplayNitsMaxAurora];
-    float factor = (float)(auroraMax / normalMax);
-    if (normalMax <= 0 || auroraMax <= 0 || factor < 1 || factor > 2 || ![self setAuroraFactor:factor]) {
+    if (![self setAuroraBoostEnabled:YES]) {
         [self showError:@"The display rejected the Aurora maximum."];
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self refresh:nil]; });
 }
 
-- (void)resetNormal:(id)sender {
-    if (![self setAuroraFactor:1.0f]) {
-        [self showError:@"The display rejected the Aurora reset."];
+- (void)toggleAurora:(id)sender {
+    (void)sender;
+    BOOL enabled = self.auroraSwitch.state == NSControlStateValueOn;
+    if (![self setAuroraBoostEnabled:enabled]) {
+        [self showError:enabled
+            ? @"The display rejected the Aurora boost."
+            : @"The display rejected the normal Aurora value."];
+        [self refresh:nil];
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self refresh:nil]; });
-}
-
-- (void)toggleAurora:(id)sender {
-    double factor = [self numberProperty:kAuroraFactor];
-    if (factor > 1.001) [self resetNormal:sender];
-    else [self enableMaximum:sender];
 }
 
 - (void)refresh:(id)sender {
@@ -311,12 +324,14 @@ static NSImage *BrightnessBurstImage(BOOL active) {
         self.stateLabel.stringValue = @"Compatible Studio Display XDR not found";
         self.stateLabel.textColor = NSColor.systemRedColor;
         self.auroraSwitch.enabled = NO;
+        self.maximumItem.enabled = NO;
         return;
     }
     [self ensureStatusItem];
     double physical = [self numberProperty:kNitsPhysical];
     double base = [self numberProperty:kDisplayNitsKey];
     double factor = [self numberProperty:kAuroraFactor];
+    double normalMaximum = [self numberProperty:kDisplayBrightnessMax];
     double maximum = [self numberProperty:kDisplayNitsMaxAurora];
     double lux = [self numberProperty:kAggregatedLux];
     double autoBrightness = [self numberProperty:kDisplayBrightnessAuto];
@@ -326,17 +341,20 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     self.factorValue.stringValue = factor >= 0 ? [NSString stringWithFormat:@"%.6g×", factor] : @"Unavailable";
     self.ambientValue.stringValue = lux >= 0 ? [NSString stringWithFormat:@"%.0f lux", lux] : @"Unavailable";
     self.autoValue.stringValue = autoBrightness > 0.5 ? @"On" : (autoBrightness >= 0 ? @"Off" : @"Unavailable");
-    BOOL maxed = maximum > 0 && physical >= maximum - 2 && factor > 1.01;
-    NSString *ceiling = maximum > 0 ? [NSString stringWithFormat:@"%.0f-nit ceiling", maximum] : @"ceiling unavailable";
+    BOOL boosted = factor > 1.001;
+    BOOL maxed = maximum > 0 && physical >= maximum - 2 && boosted;
+    double activeMaximum = boosted ? maximum : normalMaximum;
+    NSString *ceiling = activeMaximum > 0 ? [NSString stringWithFormat:@"%.0f-nit ceiling", activeMaximum] : @"ceiling unavailable";
     self.stateLabel.stringValue = maxed
-        ? [NSString stringWithFormat:@"Aurora on · %@", ceiling]
-        : (factor > 1.01
-            ? [NSString stringWithFormat:@"Aurora %.3g× · %@", factor, ceiling]
-            : [NSString stringWithFormat:@"Aurora off · %@", ceiling]);
+        ? [NSString stringWithFormat:@"Boosted · %@", ceiling]
+        : (boosted
+            ? [NSString stringWithFormat:@"Boosted %.3g× · %@", factor, ceiling]
+            : [NSString stringWithFormat:@"Normal behavior · %@", ceiling]);
     self.stateLabel.textColor = maxed ? NSColor.systemGreenColor : NSColor.secondaryLabelColor;
-    self.auroraSwitch.state = factor > 1.001 ? NSControlStateValueOn : NSControlStateValueOff;
+    self.auroraSwitch.state = boosted ? NSControlStateValueOn : NSControlStateValueOff;
     self.auroraSwitch.enabled = factor >= 0 && maximum > 0;
-    self.statusItem.button.image = BrightnessBurstImage(factor > 1.001);
+    self.maximumItem.enabled = maximum > 0;
+    self.statusItem.button.image = BrightnessBurstImage(boosted);
     self.statusItem.button.toolTip = physical >= 0
         ? [NSString stringWithFormat:@"Studio XDR · %.0f nits", physical]
         : @"Studio XDR Brightness";
