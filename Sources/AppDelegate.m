@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <ServiceManagement/ServiceManagement.h>
 #import <dlfcn.h>
 #import <math.h>
 #import <objc/message.h>
@@ -10,12 +11,15 @@
 @property NSMenu *statusMenu;
 @property NSTextField *heroValue;
 @property NSTextField *stateLabel;
-@property NSTextField *baseValue;
 @property NSTextField *factorValue;
 @property NSTextField *ambientValue;
 @property NSTextField *autoValue;
 @property NSSwitch *auroraSwitch;
 @property NSMenuItem *maximumItem;
+@property NSWindow *settingsWindow;
+@property NSSwitch *launchSwitch;
+@property NSPopUpButton *visibilityPopUp;
+@property NSTextField *loginStatusLabel;
 @property NSTimer *timer;
 @property id displayClient;
 @property CGDirectDisplayID displayID;
@@ -33,10 +37,16 @@ static NSString * const kAuroraFactor = @"AuroraFactor";
 static NSString * const kAuroraFactorWithFade = @"AuroraFactorWithFade";
 static NSString * const kDisplayBrightnessAuto = @"DisplayBrightnessAuto";
 static NSString * const kDisplayBrightnessMax = @"DisplayBrightnessMax";
-static NSString * const kDisplayNitsKey = @"DisplayNitsKey";
 static NSString * const kDisplayNitsMaxAurora = @"DisplayNitsMaxAurora";
 static NSString * const kNitsPhysical = @"NitsPhysical";
 static NSString * const kAggregatedLux = @"AggregatedLux";
+static NSString * const kVisibilityModeKey = @"StatusItemVisibility";
+
+typedef NS_ENUM(NSInteger, StatusItemVisibility) {
+    StatusItemVisibilityHideAlways = 0,
+    StatusItemVisibilityShowAlways = 1,
+    StatusItemVisibilityWhenConnected = 2,
+};
 
 static NSTextField *Label(NSString *text, CGFloat size, NSFontWeight weight) {
     NSTextField *label = [NSTextField labelWithString:text];
@@ -109,7 +119,9 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     self.displayClient = sendId(sendId((id)cls, sel_registerName("alloc")), sel_registerName("init"));
     self.displayID = [self findCompatibleDisplay];
 
-    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 248, 148)];
+    [[NSUserDefaults standardUserDefaults] registerDefaults:@{kVisibilityModeKey: @(StatusItemVisibilityWhenConnected)}];
+
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 248, 127)];
     NSStackView *root = [[NSStackView alloc] init];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
     root.alignment = NSLayoutAttributeWidth;
@@ -151,12 +163,10 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     [root addArrangedSubview:separator];
     [separator.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
 
-    self.baseValue = Label(@"—", 12, NSFontWeightSemibold);
     self.factorValue = Label(@"—", 12, NSFontWeightSemibold);
     self.ambientValue = Label(@"—", 12, NSFontWeightSemibold);
     self.autoValue = Label(@"—", 12, NSFontWeightSemibold);
     NSStackView *details = [NSStackView stackViewWithViews:@[
-        InfoRow(@"SDR base", self.baseValue),
         InfoRow(@"Aurora factor", self.factorValue),
         InfoRow(@"Ambient light", self.ambientValue),
         InfoRow(@"Auto brightness", self.autoValue)
@@ -181,11 +191,10 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     [self.statusMenu addItem:self.maximumItem];
     [self.statusMenu addItem:NSMenuItem.separatorItem];
 
-    NSMenuItem *refreshItem = [[NSMenuItem alloc] initWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"r"];
-    refreshItem.target = self;
-    refreshItem.keyEquivalentModifierMask = NSEventModifierFlagCommand;
-    refreshItem.image = [NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:@"Refresh"];
-    [self.statusMenu addItem:refreshItem];
+    NSMenuItem *settingsItem = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
+    settingsItem.target = self;
+    settingsItem.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+    [self.statusMenu addItem:settingsItem];
 
     NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit" action:@selector(quit:) keyEquivalent:@"q"];
     quitItem.target = self;
@@ -193,7 +202,14 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     [self.statusMenu addItem:quitItem];
 
     [self refresh:nil];
-    self.timer = [NSTimer scheduledTimerWithTimeInterval:2.0 target:self selector:@selector(refresh:) userInfo:nil repeats:YES];
+    self.timer = [NSTimer timerWithTimeInterval:1.0 target:self selector:@selector(refresh:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+    (void)sender;
+    if (!flag) [self showSettings:nil];
+    return YES;
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
@@ -222,6 +238,119 @@ static NSImage *BrightnessBurstImage(BOOL active) {
 - (void)quit:(id)sender {
     (void)sender;
     [NSApp terminate:nil];
+}
+
+- (StatusItemVisibility)statusItemVisibility {
+    return (StatusItemVisibility)[[NSUserDefaults standardUserDefaults] integerForKey:kVisibilityModeKey];
+}
+
+- (void)updateLoginItemControls {
+    SMAppServiceStatus status = SMAppService.mainAppService.status;
+    self.launchSwitch.state = status == SMAppServiceStatusEnabled
+        ? NSControlStateValueOn
+        : NSControlStateValueOff;
+    self.loginStatusLabel.stringValue = status == SMAppServiceStatusRequiresApproval
+        ? @"Approval required in System Settings › Login Items"
+        : @"Opens quietly when you sign in";
+    self.loginStatusLabel.textColor = status == SMAppServiceStatusRequiresApproval
+        ? NSColor.systemOrangeColor
+        : NSColor.secondaryLabelColor;
+}
+
+- (void)showSettings:(id)sender {
+    (void)sender;
+    if (!self.settingsWindow) {
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 390, 160)
+            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+            backing:NSBackingStoreBuffered
+            defer:NO];
+        window.title = @"Studio XDR Brightness Settings";
+        window.releasedWhenClosed = NO;
+
+        NSView *content = window.contentView;
+        NSStackView *root = [[NSStackView alloc] init];
+        root.orientation = NSUserInterfaceLayoutOrientationVertical;
+        root.alignment = NSLayoutAttributeWidth;
+        root.spacing = 14;
+        root.translatesAutoresizingMaskIntoConstraints = NO;
+        [content addSubview:root];
+        [NSLayoutConstraint activateConstraints:@[
+            [root.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:20],
+            [root.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-20],
+            [root.topAnchor constraintEqualToAnchor:content.topAnchor constant:20]
+        ]];
+
+        NSTextField *launchTitle = Label(@"Launch at Login", 13, NSFontWeightMedium);
+        self.launchSwitch = [[NSSwitch alloc] initWithFrame:NSZeroRect];
+        self.launchSwitch.controlSize = NSControlSizeSmall;
+        self.launchSwitch.target = self;
+        self.launchSwitch.action = @selector(toggleLaunchAtLogin:);
+        NSView *launchSpacer = [[NSView alloc] init];
+        [launchSpacer setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        NSStackView *launchRow = [NSStackView stackViewWithViews:@[launchTitle, launchSpacer, self.launchSwitch]];
+        launchRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        launchRow.alignment = NSLayoutAttributeCenterY;
+
+        self.loginStatusLabel = Label(@"Opens quietly when you sign in", 11, NSFontWeightRegular);
+        self.loginStatusLabel.textColor = NSColor.secondaryLabelColor;
+        self.loginStatusLabel.alignment = NSTextAlignmentLeft;
+        NSStackView *launchGroup = [NSStackView stackViewWithViews:@[launchRow, self.loginStatusLabel]];
+        launchGroup.orientation = NSUserInterfaceLayoutOrientationVertical;
+        launchGroup.alignment = NSLayoutAttributeWidth;
+        launchGroup.spacing = 3;
+        [root addArrangedSubview:launchGroup];
+        [launchGroup.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
+        [self.loginStatusLabel.widthAnchor constraintEqualToAnchor:launchGroup.widthAnchor].active = YES;
+
+        NSTextField *visibilityTitle = Label(@"Menu Bar Icon", 13, NSFontWeightMedium);
+        self.visibilityPopUp = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+        [self.visibilityPopUp addItemsWithTitles:@[@"Hide Always", @"Show Always", @"Show When Display Is Connected"]];
+        self.visibilityPopUp.controlSize = NSControlSizeSmall;
+        self.visibilityPopUp.target = self;
+        self.visibilityPopUp.action = @selector(changeVisibility:);
+        NSView *visibilitySpacer = [[NSView alloc] init];
+        [visibilitySpacer setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        NSStackView *visibilityRow = [NSStackView stackViewWithViews:@[visibilityTitle, visibilitySpacer, self.visibilityPopUp]];
+        visibilityRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        visibilityRow.alignment = NSLayoutAttributeCenterY;
+        [root addArrangedSubview:visibilityRow];
+        [visibilityRow.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
+
+        NSTextField *visibilityHelp = Label(@"Reopen the app from Finder to access Settings when the icon is hidden.", 11, NSFontWeightRegular);
+        visibilityHelp.textColor = NSColor.secondaryLabelColor;
+        visibilityHelp.maximumNumberOfLines = 2;
+        [root addArrangedSubview:visibilityHelp];
+        [visibilityHelp.widthAnchor constraintEqualToAnchor:root.widthAnchor].active = YES;
+
+        self.settingsWindow = window;
+    }
+
+    [self.visibilityPopUp selectItemAtIndex:[self statusItemVisibility]];
+    [self updateLoginItemControls];
+    [self.settingsWindow center];
+    [self.settingsWindow makeKeyAndOrderFront:nil];
+    [NSApp activate];
+}
+
+- (void)toggleLaunchAtLogin:(id)sender {
+    (void)sender;
+    NSError *error = nil;
+    BOOL enable = self.launchSwitch.state == NSControlStateValueOn;
+    BOOL succeeded = enable
+        ? [SMAppService.mainAppService registerAndReturnError:&error]
+        : [SMAppService.mainAppService unregisterAndReturnError:&error];
+    if (!succeeded) {
+        [self updateLoginItemControls];
+        [self showError:error.localizedDescription ?: @"Couldn’t update Launch at Login."];
+        return;
+    }
+    [self updateLoginItemControls];
+}
+
+- (void)changeVisibility:(id)sender {
+    (void)sender;
+    [[NSUserDefaults standardUserDefaults] setInteger:self.visibilityPopUp.indexOfSelectedItem forKey:kVisibilityModeKey];
+    [self refresh:nil];
 }
 
 - (CGDirectDisplayID)findCompatibleDisplay {
@@ -318,18 +447,27 @@ static NSImage *BrightnessBurstImage(BOOL active) {
         [self numberProperty:kDisplayNitsMaxAurora] <= 0) {
         self.displayID = [self findCompatibleDisplay];
     }
+    BOOL connected = self.displayID != 0;
+    StatusItemVisibility visibility = [self statusItemVisibility];
+    BOOL shouldShow = visibility == StatusItemVisibilityShowAlways ||
+        (visibility == StatusItemVisibilityWhenConnected && connected);
+    if (shouldShow) [self ensureStatusItem];
+    else [self removeStatusItem];
+
     if (!self.displayID) {
-        [self removeStatusItem];
-        self.heroValue.stringValue = @"—";
-        self.stateLabel.stringValue = @"Compatible Studio Display XDR not found";
+        self.heroValue.stringValue = @"No display";
+        self.stateLabel.stringValue = @"Studio Display XDR not connected";
         self.stateLabel.textColor = NSColor.systemRedColor;
+        self.factorValue.stringValue = @"Unavailable";
+        self.ambientValue.stringValue = @"Unavailable";
+        self.autoValue.stringValue = @"Unavailable";
         self.auroraSwitch.enabled = NO;
         self.maximumItem.enabled = NO;
+        self.statusItem.button.image = BrightnessBurstImage(NO);
+        self.statusItem.button.toolTip = @"Studio Display XDR not connected";
         return;
     }
-    [self ensureStatusItem];
     double physical = [self numberProperty:kNitsPhysical];
-    double base = [self numberProperty:kDisplayNitsKey];
     double factor = [self numberProperty:kAuroraFactor];
     double normalMaximum = [self numberProperty:kDisplayBrightnessMax];
     double maximum = [self numberProperty:kDisplayNitsMaxAurora];
@@ -337,7 +475,6 @@ static NSImage *BrightnessBurstImage(BOOL active) {
     double autoBrightness = [self numberProperty:kDisplayBrightnessAuto];
 
     self.heroValue.stringValue = physical >= 0 ? [NSString stringWithFormat:@"%.0f nits", physical] : @"— nits";
-    self.baseValue.stringValue = base >= 0 ? [NSString stringWithFormat:@"%.0f nits", base] : @"Unavailable";
     self.factorValue.stringValue = factor >= 0 ? [NSString stringWithFormat:@"%.6g×", factor] : @"Unavailable";
     self.ambientValue.stringValue = lux >= 0 ? [NSString stringWithFormat:@"%.0f lux", lux] : @"Unavailable";
     self.autoValue.stringValue = autoBrightness > 0.5 ? @"On" : (autoBrightness >= 0 ? @"Off" : @"Unavailable");

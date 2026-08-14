@@ -8,9 +8,10 @@ output and enables its 1,000-nit Aurora backlight range for SDR desktop use.
 ## What it does
 
 - Finds a connected external display that exposes Apple's Aurora brightness properties.
-- Shows physical panel output, base SDR luminance, Aurora multiplier, Aurora maximum, ambient light, and Auto Brightness state.
-- Sets the standard brightness control to 100%, then asks the display for its own reported maximum Aurora multiplier.
-- Restores the normal SDR range by setting the Aurora multiplier back to `1.0`.
+- Shows live physical panel output, Aurora multiplier, ambient light, and Auto Brightness state.
+- Toggles the extended Aurora range without changing the standard brightness-slider position.
+- Provides a separate **Set to 1000 nits** command that enables Aurora and moves brightness to 100%.
+- Supports Launch at Login and configurable menu-bar visibility.
 
 There are no serial numbers, display IDs, calibration values, analytics,
 network requests, login items, or machine-specific paths in the source. The
@@ -41,7 +42,7 @@ any macOS update. Consequences:
 - It is unsuitable for the Mac App Store.
 - A public binary should be Developer ID signed and notarized by its publisher.
 - The setting can reset after sleep, restart, display reconnection, a reference-preset change, or an OS decision.
-- Enabling Aurora also moves the normal brightness control to 100%; resetting Aurora leaves that base control at 100%.
+- The **Set to 1000 nits** command intentionally moves the normal brightness control to 100%. The Aurora switch itself preserves the slider position.
 
 The display and macOS remain responsible for thermal and hardware protection.
 High sustained luminance also uses more power and may be uncomfortable in a
@@ -82,16 +83,17 @@ ID Application identity and notarization workflow.
 The app reads these display properties at runtime:
 
 - `DisplayBrightnessMax`
-- `DisplayNitsKey`
 - `DisplayNitsMaxAurora`
 - `NitsPhysical`
 - `AuroraFactor`
 - `AggregatedLux`
 - `DisplayBrightnessAuto`
 
-To enable the extended range, it sets normal brightness to `1.0`, computes
-`DisplayNitsMaxAurora / DisplayBrightnessMax`, and sends that value using
-`AuroraFactorWithFade`. The reset button sends an Aurora factor of `1.0`.
+To enable the extended range, the app computes
+`DisplayNitsMaxAurora / DisplayBrightnessMax` and sends that value using
+`AuroraFactorWithFade`. The switch sends an Aurora factor of `1.0` for normal
+behavior and does not write to the brightness slider. **Set to 1000 nits** is
+the explicit action that also sets normal brightness to `1.0`.
 
 ## License
 

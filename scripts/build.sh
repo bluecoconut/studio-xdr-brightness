@@ -31,6 +31,7 @@ xcrun clang \
     -mmacosx-version-min="$DEPLOYMENT_TARGET" \
     -framework AppKit \
     -framework CoreGraphics \
+    -framework ServiceManagement \
     "$ROOT/Sources/AppDelegate.m" \
     -o "$EXECUTABLE"
 
